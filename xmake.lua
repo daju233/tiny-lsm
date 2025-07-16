@@ -8,6 +8,7 @@ add_rules("mode.debug", "mode.release")
 add_repositories("local-repo build")
 
 add_requires("gtest")
+add_requires("gmock")
 add_requires("muduo")
 add_requires("pybind11")
 add_requires("spdlog", { system = false })
@@ -208,7 +209,7 @@ target("test_wal")
     add_files("test/test_wal.cpp")
     add_deps("logger", "wal")  -- Added memtable and iterator dependencies
     add_includedirs("include")
-    add_packages("gtest")
+    add_packages("gtest","gmock")
     add_packages("toml11", "spdlog")
 
 -- 定义 示例
