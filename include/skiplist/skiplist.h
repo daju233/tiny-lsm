@@ -24,7 +24,7 @@ struct SkipListNode {
   std::vector<std::shared_ptr<SkipListNode>>
       forward_; // 指向不同层级的下一个节点的指针数组
   std::vector<std::weak_ptr<SkipListNode>>
-      backward_; // 指向不同层级的下一个节点的指针数组
+      backward_; // 指向不同层级的上一个节点的指针数组
   SkipListNode(const std::string &k, const std::string &v, int level,
                uint64_t tranc_id)
       : key_(k), value_(v), forward_(level, nullptr),
