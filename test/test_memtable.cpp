@@ -137,7 +137,7 @@ TEST(MemTableTest, IteratorComplexOperations) {
   EXPECT_EQ(result1[0].second, "value1");
   EXPECT_EQ(result1[2].second, "value3");
 
-  // 冻结当前表
+  // // 冻结当前表
   memtable.frozen_cur_table();
 
   // 第二批操作：更新和删除
@@ -149,6 +149,7 @@ TEST(MemTableTest, IteratorComplexOperations) {
   std::vector<std::pair<std::string, std::string>> result2;
   for (auto it = memtable.begin(0); it != memtable.end(); ++it) {
     result2.push_back(*it);
+    // std::cout<<"我草"<<it->first<<it->second;
   }
   ASSERT_EQ(result2.size(), 3); // key1被删除，key4被添加
   EXPECT_EQ(result2[0].first, "key2");

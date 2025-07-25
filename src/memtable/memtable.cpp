@@ -29,41 +29,44 @@ void MemTable::put_(const std::string &key, const std::string &value,
                     uint64_t tranc_id) {
   // TODO: Lab2.1 无锁版本的 put
   current_table->put(key, value, tranc_id);
-  if(current_table->get_size()>=TomlConfig::getInstance().getLsmPerMemSizeLimit()){
-    frozen_cur_table();
-  }
 }
 
 void MemTable::put(const std::string &key, const std::string &value,
                    uint64_t tranc_id) {
   // TODO: Lab2.1 有锁版本的 put
-  std::lock_guard lock(cur_mtx);
-  current_table->put(key, value, tranc_id);
-  if(current_table->get_size()>=TomlConfig::getInstance().getLsmPerMemSizeLimit()){
+  std::unique_lock lock(cur_mtx);
+  put_(key, value,tranc_id);
+  if (current_table->get_size() >
+  TomlConfig::getInstance().getLsmPerMemSizeLimit()) {
+    std::unique_lock frz_lock(frozen_mtx);
     frozen_cur_table();
-  }
+}
 }
 
 void MemTable::put_batch(
     const std::vector<std::pair<std::string, std::string>> &kvs,
     uint64_t tranc_id) {
   // TODO: Lab2.1 有锁版本的 put_batch
-  std::unique_lock lock(cur_mtx);
-  for (auto kv : kvs) {
-    current_table->put(kv.first, kv.second, tranc_id);
-    if(current_table->get_size()>=TomlConfig::getInstance().getLsmPerMemSizeLimit()){
-      lock.unlock();
-      frozen_cur_table();
-    }
-  }
   // ? tranc_id 参数可暂时忽略其逻辑判断, 直接插入即可
+  for(auto kv:kvs){
+    put(kv.first, kv.second,tranc_id);
+    if (current_table->get_size() >
+    TomlConfig::getInstance().getLsmPerMemSizeLimit()) {
+      std::unique_lock frz_lock(frozen_mtx);
+      frozen_cur_table();
+      frz_lock.unlock();
+      //为什么要循环之后再检验呢？
+  }
+  }
 }
 
 SkipListIterator MemTable::cur_get_(const std::string &key, uint64_t tranc_id) {
   // 检查当前活跃的memtable
   // TODO: Lab2.1 从活跃跳表中查询
-  std::lock_guard lock(cur_mtx);
-  current_table->get(key, tranc_id);
+  auto res = current_table->get(key,tranc_id);
+  if (res.is_valid()){
+    return res;
+  }
   return SkipListIterator{};
 }
 
@@ -72,13 +75,11 @@ SkipListIterator MemTable::frozen_get_(const std::string &key,
   // TODO: Lab2.1 从冻结跳表中查询
   // ? 你需要尤其注意跳表的遍历顺序
   // ? tranc_id 参数可暂时忽略, 直接传递参数即可
-  std::lock_guard lock(frozen_mtx);
-  for (auto skiplist : frozen_tables) {
-    auto iter = skiplist->get(key, tranc_id);
-    if(!iter.is_end()){
-      return iter;
+  for(auto table : frozen_tables){
+    auto res = table->get(key,tranc_id);
+    if(res.is_valid()){
+      return res;
     }
-    return iter;
   }
   return SkipListIterator{};
 }
@@ -86,21 +87,31 @@ SkipListIterator MemTable::frozen_get_(const std::string &key,
 SkipListIterator MemTable::get(const std::string &key, uint64_t tranc_id) {
   // TODO: Lab2.1 查询, 建议复用 cur_get_ 和 frozen_get_
   // ? 注意并发控制
-  std::scoped_lock lock(cur_mtx,frozen_mtx);
-  auto res = cur_get_(key,tranc_id);
-  if(res.is_valid()==0){
-    res = frozen_get_(key, tranc_id);
+  std::unique_lock lock(cur_mtx);
+  auto res =cur_get_(key, tranc_id);
+  if (res.is_valid()){
+    return res;
   }
-  return res.is_valid()==0?SkipListIterator{}:res;
+  lock.unlock();
+  std::unique_lock lock2(frozen_mtx);
+  res = frozen_get_(key, tranc_id);
+  if (res.is_valid()){
+    return res;
+  }
+  return SkipListIterator{};
 }
 
 SkipListIterator MemTable::get_(const std::string &key, uint64_t tranc_id) {
   // TODO: Lab2.1 查询, 无锁版本
-  auto res = cur_get_(key,tranc_id);
-  if(res.is_valid()==0){
-    res = frozen_get_(key, tranc_id);
+  auto res =cur_get_(key, tranc_id);
+  if (res.is_valid()){
+    return res;
   }
-  return res.is_valid()==0?SkipListIterator{}:res;
+  res = frozen_get_(key, tranc_id);
+  if (res.is_valid()){
+    return res;
+  }
+  return SkipListIterator{};
 }
 
 std::vector<
@@ -173,22 +184,32 @@ MemTable::get_batch(const std::vector<std::string> &keys, uint64_t tranc_id) {
 
 void MemTable::remove_(const std::string &key, uint64_t tranc_id) {
   // TODO Lab2.1 无锁版本的remove
-  current_table->remove(key);
-  for (auto skiplist : frozen_tables) {
-    skiplist->remove(key);
-  }
+  current_table->put(key, "", tranc_id);
 }
 
 void MemTable::remove(const std::string &key, uint64_t tranc_id) {
   // TODO Lab2.1 有锁版本的remove
-  std::lock_guard lock(cur_mtx);
-  current_table->remove(key);
-  
+  std::unique_lock lock(cur_mtx);
+  remove_(key, tranc_id);
+  if (current_table->get_size() >
+  TomlConfig::getInstance().getLsmPerMemSizeLimit()) {
+    std::unique_lock frz_lock(frozen_mtx);
+    frozen_cur_table();
+}
 }
 
 void MemTable::remove_batch(const std::vector<std::string> &keys,
                             uint64_t tranc_id) {
   // TODO Lab2.1 有锁版本的remove_batch
+  std::unique_lock lock(cur_mtx);
+  for(auto key:keys){
+    remove_(key, tranc_id);
+    if (current_table->get_size() >
+    TomlConfig::getInstance().getLsmPerMemSizeLimit()) {
+      std::unique_lock frz_lock(frozen_mtx);
+      frozen_cur_table();
+  }
+  }
 }
 
 void MemTable::clear() {
@@ -249,16 +270,17 @@ MemTable::flush_last(SSTBuilder &builder, std::string &sst_path, size_t sst_id,
 }
 
 void MemTable::frozen_cur_table_() {
-  frozen_tables.emplace_front(std::move(current_table));
-  current_table = std::make_shared<SkipList>(SkipList{});
   // TODO: 冻结活跃表
+  frozen_bytes += current_table->get_size();
+  frozen_tables.emplace_front(std::move(current_table));
+  current_table = std::make_shared<SkipList>();
 }
 
 void MemTable::frozen_cur_table() {
   // TODO: 冻结活跃表, 有锁版本
-  std::scoped_lock lock(cur_mtx,frozen_mtx);
-  frozen_tables.emplace_front(std::move(current_table));
-  current_table = std::make_shared<SkipList>(SkipList{});
+  std::unique_lock lock(cur_mtx);
+  std::unique_lock lock2(frozen_mtx);
+  frozen_cur_table_();
 }
 
 size_t MemTable::get_cur_size() {
@@ -279,11 +301,37 @@ size_t MemTable::get_total_size() {
 
 HeapIterator MemTable::begin(uint64_t tranc_id) {
   // TODO Lab 2.2 MemTable 的迭代器
-  return {};
+  std::shared_lock<std::shared_mutex> slock1(cur_mtx);
+  std::shared_lock<std::shared_mutex> slock2(frozen_mtx);
+  std::vector<SearchItem> vec;
+
+  int table_idx = 0;
+  for(auto it = current_table->begin();it!=current_table->end();++it){
+    if (tranc_id != 0 && it.get_tranc_id() > tranc_id) {
+      continue;
+    }
+    vec.emplace_back(it.get_key(),it.get_value(),0,0,it.get_tranc_id());
+  }
+  // current_table->print_skiplist();
+  ++table_idx;
+  for(auto it = frozen_tables.begin();it!=frozen_tables.end();++it){
+    auto cur_ftable = *it;
+    // cur_ftable->print_skiplist();
+    for(auto ft = cur_ftable->begin();ft!=cur_ftable->end();++ft ){
+      if (tranc_id != 0 && ft.get_tranc_id()> tranc_id) {
+        continue;
+      }
+      vec.emplace_back(ft.get_key(),ft.get_value(),table_idx,0,ft.get_tranc_id());
+    }
+    ++table_idx;
+  }
+  return HeapIterator{vec,tranc_id};
 }
 
 HeapIterator MemTable::end() {
   // TODO Lab 2.2 MemTable 的迭代器
+  std::shared_lock<std::shared_mutex> slock1(cur_mtx);
+  std::shared_lock<std::shared_mutex> slock2(frozen_mtx);
   return HeapIterator{};
 }
 
@@ -291,14 +339,90 @@ HeapIterator MemTable::iters_preffix(const std::string &preffix,
                                      uint64_t tranc_id) {
 
   // TODO Lab 2.3 MemTable 的前缀迭代器
+  std::shared_lock<std::shared_mutex> slock1(cur_mtx);
+  std::shared_lock<std::shared_mutex> slock2(frozen_mtx);
+  std::vector<SearchItem> vec;
+  auto begin = current_table->begin_preffix(preffix);
+  auto end = current_table->end_preffix(preffix);
+  for(auto it = begin;it!=end;++it){
+    if (tranc_id != 0 && it.get_tranc_id() > tranc_id) {
+      // 如果开启了事务, 比当前事务 id 更大的记录是不可见的
+      continue;
+    }
+    if (!vec.empty() && vec.back().key_ == it.get_key()) {
+      // 如果key相同，则只保留最新的事务修改的记录即可
+      // 且这个记录既然已经存在于item_vec中，则其肯定满足了事务的可见性判断
+      continue;
+    }
+    vec.emplace_back(SearchItem{it.get_key(),it.get_value(),0,0,tranc_id});
+  }
+  int table_idx = 1;
 
-  return {};
+  for (auto ft = frozen_tables.begin(); ft != frozen_tables.end(); ft++) {
+    auto table = *ft;
+    for (auto iter = table->begin_preffix(preffix);iter != table->end_preffix(preffix); ++iter) {
+      if (tranc_id != 0 && iter.get_tranc_id() > tranc_id) {
+        continue;
+      }
+      if (!vec.empty() && vec.back().key_ == iter.get_key()) {
+        continue;
+      }
+      vec.emplace_back(iter.get_key(), iter.get_value(), table_idx, 0,
+                            iter.get_tranc_id());
+
+      spdlog::trace("MemTable--iters_preffix(): get range from frozen table{}",
+                    table_idx);
+    }
+    table_idx++;
+  }
+
+
+  return HeapIterator{vec,tranc_id};
 }
 
 std::optional<std::pair<HeapIterator, HeapIterator>>
 MemTable::iters_monotony_predicate(
     uint64_t tranc_id, std::function<int(const std::string &)> predicate) {
   // TODO Lab 2.3 MemTable 的谓词查询迭代器起始范围
+  std::shared_lock<std::shared_mutex> slock1(cur_mtx);
+  std::shared_lock<std::shared_mutex> slock2(frozen_mtx);
+  std::vector<SearchItem> vec;
+  auto [begin,end] = current_table->iters_monotony_predicate(predicate).value();
+  for(auto it = begin;it!=end;++it){
+    if (tranc_id != 0 && it.get_tranc_id() > tranc_id) {
+      // 如果开启了事务, 比当前事务 id 更大的记录是不可见的
+      continue;
+    }
+    if (!vec.empty() && vec.back().key_ == it.get_key()) {
+      // 如果key相同，则只保留最新的事务修改的记录即可
+      // 且这个记录既然已经存在于item_vec中，则其肯定满足了事务的可见性判断
+      continue;
+    }
+    vec.emplace_back(SearchItem{it.get_key(),it.get_value(),0,0,tranc_id});
+  }
+  int table_idx = 1;
+
+  for (auto ft = frozen_tables.begin(); ft != frozen_tables.end(); ft++) {
+    auto table = *ft;
+    auto [begin,end] = table->iters_monotony_predicate(predicate).value();
+    for (auto iter = begin;iter != end; ++iter) {
+      if (tranc_id != 0 && iter.get_tranc_id() > tranc_id) {
+        continue;
+      }
+      if (!vec.empty() && vec.back().key_ == iter.get_key()) {
+        continue;
+      }
+      vec.emplace_back(iter.get_key(), iter.get_value(), table_idx, 0,
+                            iter.get_tranc_id());
+
+      spdlog::trace("MemTable--iters_preffix(): get range from frozen table{}",
+                    table_idx);
+    }
+    table_idx++;
+  }
+  if(!vec.empty()){
+    return std::make_pair(HeapIterator{vec,tranc_id},HeapIterator{});
+  }
   return std::nullopt;
 }
 } // namespace tiny_lsm
