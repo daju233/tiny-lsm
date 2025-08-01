@@ -4,23 +4,85 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <iostream>
 #include <memory>
 #include <optional>
+#include <ostream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace tiny_lsm {
 Block::Block(size_t capacity) : capacity(capacity) {}
 
 std::vector<uint8_t> Block::encode() {
   // TODO Lab 3.1 编码单个类实例形成一段字节数组
-  return {};
+  size_t total_bytes = data.size()*sizeof(uint8_t) + offsets.size()*sizeof(uint16_t)+sizeof(uint16_t);
+  std::vector<uint8_t> encoded(total_bytes,0);
+   // 1. 复制数据段
+   memcpy(encoded.data(), data.data(), data.size()*sizeof(uint8_t));
+   // 2. 复制偏移数组
+   size_t offset_pos = data.size() * sizeof(uint8_t);
+   memcpy(encoded.data()+offset_pos, offsets.data(), offsets.size()*sizeof(uint16_t));
+  // 3. 写入元素个数
+  size_t num_pos =
+      data.size() * sizeof(uint8_t) + offsets.size() * sizeof(uint16_t);
+  uint16_t num_elements = offsets.size();
+  memcpy(encoded.data() + num_pos, &num_elements, sizeof(uint16_t));
+  return encoded;
 }
 
 std::shared_ptr<Block> Block::decode(const std::vector<uint8_t> &encoded,
                                      bool with_hash) {
   // TODO Lab 3.1 解码字节数组形成类实例
-  return nullptr;
+  auto block = std::make_shared<Block>();
+
+  // 1. 安全性检查
+  if(encoded.size()<sizeof(uint32_t)){
+    //encoded的大小不能小于一个16byte的数据（一个offset）
+    throw std::runtime_error("Encoded data too small");
+  }
+
+  // 2. 读取元素个数
+  uint16_t num_elements;
+  size_t num_elements_pos = encoded.size() * sizeof(uint8_t) - sizeof(uint16_t);
+
+  if(with_hash){
+    num_elements_pos -=sizeof(uint32_t);
+    auto hash_pos =  encoded.size()-sizeof(uint32_t);
+    uint32_t hash_value;
+    memcpy(&hash_value,encoded.data()+hash_pos,sizeof(uint32_t));
+
+    uint32_t compute_hash = std::hash<std::string_view>{}(
+      std::string_view(reinterpret_cast<const char *>(encoded.data()),encoded.size() - sizeof(uint32_t)));
+      if (hash_value != compute_hash) {
+        throw std::runtime_error("Block hash verification failed");
+      }
+  }
+  memcpy(&num_elements, encoded.data() + num_elements_pos, sizeof(uint16_t));
+  // 3. 验证数据大小
+  size_t required_size = sizeof(uint16_t) + num_elements * sizeof(uint16_t);
+  // std::cout<<"encoded.size():"<<encoded.size()<<"num_elements"<<num_elements<<"required_size"<<required_size;
+  if (encoded.size() < required_size) {
+    throw std::runtime_error("Invalid encoded data size");
+  }
+  
+  //4.计算各段位置
+  size_t offsets_section_start = num_elements_pos-num_elements*sizeof(uint16_t);
+
+  //5.读取偏移数组
+  block->offsets.resize(num_elements);
+  memcpy(block->offsets.data(), encoded.data()+offsets_section_start, num_elements* sizeof(uint16_t));
+/*
+当需要跨越类型系统，进行底层的、二进制层面的内存块复制时，memcpy 是不二之选。
+
+当在相同类型的容器之间进行批量数据赋值时，使用容器自带的 assign 方法是更安全、更优雅、更地道的 C++ 做法。
+*/
+  //6.读取数据数组
+  block->data.assign(encoded.begin(),encoded.begin()+offsets_section_start);
+  return block;
 }
 
 std::string Block::get_first_key() {
@@ -51,25 +113,67 @@ bool Block::add_entry(const std::string &key, const std::string &value,
   // ? 返回值说明：
   // ? true: 成功添加
   // ? false: block已满, 拒绝此次添加
-  return false;
+  if(!force_write&&(cur_size()+3*sizeof(uint16_t)+key.size()+value.size()+sizeof(uint64_t))>capacity&&!offsets.empty()){
+    return false;
+  }
+  size_t entry_size = sizeof(uint16_t)+key.size()+sizeof(uint16_t)+value.size()+sizeof(uint64_t);
+  size_t old_size = data.size();
+  data.resize(old_size+entry_size);
+
+  uint16_t key_len = key.size();
+  memcpy(data.data()+old_size, &key_len, sizeof(uint16_t));
+
+  memcpy(data.data()+old_size+sizeof(uint16_t), key.data(), key_len);
+
+  uint16_t value_len = value.size();
+  memcpy(data.data()+old_size+sizeof(uint16_t)+key_len, &value_len, sizeof(uint16_t));
+
+  memcpy(data.data()+old_size+sizeof(uint16_t)+key_len+sizeof(uint16_t),value.data(),value_len);
+
+  memcpy(data.data() + old_size + sizeof(uint16_t) + key_len + sizeof(uint16_t) + value_len ,&tranc_id, sizeof(uint64_t));
+
+  offsets.push_back(old_size);
+  return true;
 }
 
 // 从指定偏移量获取entry的key
 std::string Block::get_key_at(size_t offset) const {
   // TODO Lab 3.1 从指定偏移量获取entry的key
-  return "";
+  uint16_t key_len;
+  memcpy(&key_len,data.data()+offset,sizeof(uint16_t));
+  return std::string(reinterpret_cast<const char *>(data.data()+offset+sizeof(uint16_t)),key_len);
 }
 
 // 从指定偏移量获取entry的value
 std::string Block::get_value_at(size_t offset) const {
   // TODO Lab 3.1 从指定偏移量获取entry的value
-  return "";
+  uint16_t key_len;
+  memcpy(&key_len,data.data()+offset,sizeof(uint16_t));
+
+  size_t value_len_pos = offset+sizeof(uint16_t)+key_len;
+  uint16_t value_len;
+  memcpy(&value_len, data.data() + value_len_pos, sizeof(uint16_t));
+  return std::string(reinterpret_cast<const char *>(data.data()+value_len_pos+sizeof(uint16_t)),value_len);
 }
 
 uint16_t Block::get_tranc_id_at(size_t offset) const {
   // TODO Lab 3.1 从指定偏移量获取entry的tranc_id
   // ? 你不需要理解tranc_id的具体含义, 直接返回即可
-  return 0;
+  uint16_t key_len;
+  memcpy(&key_len,data.data()+offset,sizeof(uint16_t));
+
+  size_t value_len_pos = offset+sizeof(uint16_t)+key_len;
+  uint16_t value_len;
+
+  memcpy(&value_len, data.data() + value_len_pos, sizeof(uint16_t));
+
+
+  // 计算事务id的位置
+  size_t tranc_id_pos = value_len_pos+sizeof(uint16_t)+value_len; 
+  uint64_t tranc_id;
+  memcpy(&tranc_id, data.data() + tranc_id_pos, sizeof(uint64_t));
+
+  return tranc_id;
 }
 
 // 比较指定偏移量处的key与目标key
@@ -101,13 +205,36 @@ std::optional<std::string> Block::get_value_binary(const std::string &key,
   if (!idx.has_value()) {
     return std::nullopt;
   }
-
+  
   return get_value_at(offsets[*idx]);
 }
 
 std::optional<size_t> Block::get_idx_binary(const std::string &key,
                                             uint64_t tranc_id) {
   // TODO Lab 3.1 使用二分查找获取key对应的索引
+  if (offsets.empty()) {
+    return std::nullopt;
+  }
+  int left = 0;
+  int right = offsets.size()-1;
+  while(left<=right){
+    int mid = left+(right-left)/2;
+    size_t mid_offset = offsets[mid];
+    int cmp = compare_key_at(mid_offset, key);
+    if(cmp==0){
+      // 找到key，返回对应的value
+      // 还需要判断事务id可见性
+      // auto new_mid = adjust_idx_by_tranc_id(mid, tranc_id);
+      // if (new_mid == -1) {
+      //   return std::nullopt;
+      // }
+      return mid;
+    }else if (cmp<0) {
+      left = mid+1;
+    }else if(cmp>0){
+      right = mid -1;
+    }
+  }
   return std::nullopt;
 }
 
@@ -115,7 +242,19 @@ std::optional<
     std::pair<std::shared_ptr<BlockIterator>, std::shared_ptr<BlockIterator>>>
 Block::iters_preffix(uint64_t tranc_id, const std::string &preffix) {
   // TODO Lab 3.3 获取前缀匹配的区间迭代器
-  return std::nullopt;
+  std::function<int(const std::string &)> predicate = [&preffix](const std::string& key){
+    if(key<preffix){
+      return 1;
+    }
+    if(key>preffix){
+      return -1;
+    }
+    if(key==preffix){
+      return 0;
+    }
+    return -1;
+  };
+  return get_monotony_predicate_iters(tranc_id, predicate);;
 }
 
 // 返回第一个满足谓词的位置和最后一个满足谓词的位置
@@ -131,7 +270,49 @@ std::optional<
 Block::get_monotony_predicate_iters(
     uint64_t tranc_id, std::function<int(const std::string &)> predicate) {
   // TODO: Lab 3.3 使用二分查找获取满足谓词的区间迭代器
-  return std::nullopt;
+  int left = 0 , right = offsets.size()-1;
+  int first = -1 , last = -1;
+  if(offsets.size()<=0){
+    return std::nullopt;
+  }
+  while(left<=right){
+    int mid = left+(right-left)/2;
+    int res = predicate(get_key_at(offsets[mid]));
+    if(res==0){
+      first = mid;
+      right = mid - 1;
+      //继续向左搜索
+    }
+    if(res>0){
+      left = mid + 1;
+    }
+    if(res<0){
+      right = mid - 1;
+    }
+  }
+  left = first , right = offsets.size()-1;
+  if(first==-1){
+    //! 没有找到
+    return std::nullopt;
+  }
+  while(left<=right){
+    int mid = left+(right-left)/2;
+    int res = predicate(get_key_at(offsets[mid]));
+    if(res==0){
+      last = mid;
+      left = mid + 1;
+      //继续向右边搜索
+    }
+    if(res>0){
+      left = mid + 1;
+    }
+    if(res<0){
+      right = mid - 1;
+    }
+  }
+  //!左闭右开 要+1
+  auto result = std::make_pair(std::make_shared<BlockIterator>(BlockIterator(shared_from_this(),first,0)), std::make_shared<BlockIterator>(BlockIterator(shared_from_this(),last+1,0)));
+  return std::make_optional<std::pair<std::shared_ptr<BlockIterator>, std::shared_ptr<BlockIterator>>>(result);
 }
 
 Block::Entry Block::get_entry_at(size_t offset) const {
@@ -152,11 +333,11 @@ bool Block::is_empty() const { return offsets.empty(); }
 
 BlockIterator Block::begin(uint64_t tranc_id) {
   // TODO Lab 3.2 获取begin迭代器
-  return BlockIterator(nullptr, 0, 0);
+  return BlockIterator(shared_from_this(), 0, 0);
 }
 
 BlockIterator Block::end() {
   // TODO Lab 3.2 获取end迭代器
-  return BlockIterator(nullptr, 0, 0);
+  return BlockIterator(shared_from_this(), offsets.size(), 0);
 }
 } // namespace tiny_lsm

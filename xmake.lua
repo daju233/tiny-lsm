@@ -131,6 +131,7 @@ target("test_memtable")
     add_packages("toml11", "spdlog")
     add_includedirs("include")
 
+
 target("test_block")
     set_kind("binary")
     set_group("tests")
@@ -139,6 +140,8 @@ target("test_block")
     add_packages("gtest")
     add_packages("toml11", "spdlog")
     add_includedirs("include")
+    add_cxflags("-fsanitize=address", "-g")
+    add_ldflags("-fsanitize=address")
 
 target("test_blockmeta")
     set_kind("binary")

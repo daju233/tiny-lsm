@@ -1,8 +1,11 @@
 #include "../../include/block/block_iterator.h"
 #include "../../include/block/block.h"
 #include <cstdint>
+#include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 class Block;
 
@@ -19,6 +22,9 @@ BlockIterator::BlockIterator(std::shared_ptr<Block> b, const std::string &key,
     : block(b), tranc_id_(tranc_id), cached_value(std::nullopt) {
   // TODO: Lab3.2 创建迭代器时直接移动到指定的key位置
   // ? 你需要借助之前实现的 Block 类的成员函数
+
+  auto key_idx =  block->get_idx_binary(key, tranc_id);
+  current_index = key_idx.has_value()?key_idx.value():block->offsets.size();
 }
 
 // BlockIterator::BlockIterator(std::shared_ptr<Block> b, uint64_t tranc_id)
@@ -29,28 +35,70 @@ BlockIterator::BlockIterator(std::shared_ptr<Block> b, const std::string &key,
 
 BlockIterator::pointer BlockIterator::operator->() const {
   // TODO: Lab3.2 -> 重载
-  return nullptr;
+  if(current_index < block->offsets.size()){
+    int offset =  block->offsets[current_index];
+    cached_value = std::make_pair(block->get_key_at(offset), block->get_value_at(offset));
+  }
+  return &cached_value.value();
 }
 
 BlockIterator &BlockIterator::operator++() {
   // TODO: Lab3.2 ++ 重载
   // ? 在后续的Lab实现事务后，你可能需要对这个函数进行返修
+  if(block && current_index < block->size()){
+    int prev_idx = current_index;
+    auto prev_offset = block->get_offset_at(prev_idx);
+    auto prev_entry = block->get_entry_at(prev_offset);
+    ++current_index;
+    //跳过相同的key
+    while(block&&current_index<block->size()) {
+      auto curr_entry = block->get_entry_at(block->get_offset_at(current_index));
+      if(curr_entry.key!=prev_entry.key){
+        break;
+      }else{
+        ++current_index;
+      }
+    }
+  }
+  size_t offset = block->get_offset_at(current_index);
+
   return *this;
 }
 
 bool BlockIterator::operator==(const BlockIterator &other) const {
   // TODO: Lab3.2 == 重载
-  return true;
+  if(!this->block && !other.block){
+    return true;
+  }
+
+  if(!this->block || !other.block){
+    return false;
+  }
+
+  if(this->block == other.block&&this->current_index==other.current_index){
+    return true;
+  }
+  return false;
 }
 
 bool BlockIterator::operator!=(const BlockIterator &other) const {
   // TODO: Lab3.2 != 重载
-  return true;
+  return !(*this==other);
 }
 
 BlockIterator::value_type BlockIterator::operator*() const {
   // TODO: Lab3.2 * 重载
-  return {};
+  if (!block || current_index >= block->size()) {
+    throw std::out_of_range("Iterator out of range");
+  }
+  //! 只在*和->中更新cached_value ++中不要写 有内存问题
+
+  if(current_index < block->offsets.size()){
+    size_t offset = block->get_offset_at(current_index);
+    cached_value = std::make_pair(block->get_key_at(offset), block->get_value_at(offset));  
+  }
+
+  return *cached_value;
 }
 
 bool BlockIterator::is_end() { return current_index == block->offsets.size(); }

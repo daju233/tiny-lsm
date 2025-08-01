@@ -1,6 +1,7 @@
 #include "../../include/sst/sst_iterator.h"
 #include "../../include/sst/sst.h"
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 
@@ -39,10 +40,13 @@ void SstIterator::set_block_it(std::shared_ptr<BlockIterator> it) {
 
 void SstIterator::seek_first() {
   // TODO: Lab 3.6 将迭代器定位到第一个key
+  m_block_it = std::make_shared<BlockIterator>(m_sst->read_block(0)->begin());
 }
 
 void SstIterator::seek(const std::string &key) {
   // TODO: Lab 3.6 将迭代器定位到指定key的位置
+  size_t idx = m_sst->find_block_idx(key);
+  m_block_it = std::make_shared<BlockIterator>(m_sst->read_block(idx)->begin());
 }
 
 std::string SstIterator::key() {
