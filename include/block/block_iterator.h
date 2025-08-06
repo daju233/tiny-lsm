@@ -21,8 +21,7 @@ public:
   using reference = const value_type &;
 
   // 构造函数
-  BlockIterator(std::shared_ptr<Block> b, size_t index, uint64_t tranc_id);
-  BlockIterator(std::shared_ptr<Block> b, const std::string &key,
+  BlockIterator(std::shared_ptr<Block> b, size_t index, uint64_t tranc_id);  BlockIterator(std::shared_ptr<Block> b, const std::string &key,
                 uint64_t tranc_id);
   // BlockIterator(std::shared_ptr<Block> b, uint64_t tranc_id);
   BlockIterator()

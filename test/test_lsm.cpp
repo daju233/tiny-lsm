@@ -91,6 +91,7 @@ TEST_F(LSMTest, Persistence) {
   }
 
   // Query a not exist key
+  auto res = lsm.get("nonexistent");
   EXPECT_FALSE(lsm.get("nonexistent").has_value());
 }
 

@@ -49,7 +49,7 @@ class SST : public std::enable_shared_from_this<SST> {
 private:
   FileObj file;
   std::vector<BlockMeta> meta_entries;
-  uint32_t bloom_offset = 0;//!我改了
+  uint32_t bloom_offset;
   uint32_t meta_block_offset;
   size_t sst_id;
   std::string first_key;

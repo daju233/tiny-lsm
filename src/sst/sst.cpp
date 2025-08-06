@@ -142,11 +142,12 @@ size_t SST::find_block_idx(const std::string &key) {
   // ? 给定一个 `key`, 返回其所属的 `block` 的索引
   // ? 如果没有找到包含该 `key` 的 Block，返回-1
   int left = 0 , right = meta_entries.size()-1;
-  
-  while(left<right){
+  // std::cout<<key<<std::endl;
+  while(left<=right){
     int mid = left +(right - left) / 2;    
+    // std::cout<<mid<<std::endl;
     auto cur_block = meta_entries[mid];
-    if(cur_block.first_key<key&&cur_block.last_key>key){
+    if(cur_block.first_key<=key&&cur_block.last_key>=key){
       return mid;
     }
     if(cur_block.first_key>key){
@@ -162,7 +163,13 @@ size_t SST::find_block_idx(const std::string &key) {
 SstIterator SST::get(const std::string &key, uint64_t tranc_id) {
   // TODO: Lab 3.6 根据查询`key`返回一个迭代器
   // ? 如果`key`不存在, 返回一个无效的迭代器即可
-  throw std::runtime_error("Not implemented");
+  
+  // throw std::runtime_error("Not implemented");
+  if (key < first_key || key > last_key) {
+    return this->end();
+  }
+  SstIterator it = SstIterator(shared_from_this(),key,max_tranc_id_);
+  return it;
 }
 
 size_t SST::num_blocks() const { return meta_entries.size(); }
@@ -177,12 +184,15 @@ size_t SST::get_sst_id() const { return sst_id; }
 
 SstIterator SST::begin(uint64_t tranc_id) {
   // TODO: Lab 3.6 返回起始位置迭代器
-  throw std::runtime_error("Not implemented");
+  return SstIterator(shared_from_this(),max_tranc_id_);
 }
 
 SstIterator SST::end() {
   // TODO: Lab 3.6 返回终止位置迭代器
-  throw std::runtime_error("Not implemented");
+  SstIterator it(shared_from_this(), 0);
+  it.m_block_idx = meta_entries.size();
+  it.m_block_it = nullptr;
+  return it;
 }
 
 std::pair<uint64_t, uint64_t> SST::get_tranc_id_range() const {
@@ -279,25 +289,25 @@ SSTBuilder::build(size_t sst_id, const std::string &path,
   // 2. 添加元数据块
   file_content.insert(file_content.end(),meta_block.begin(),meta_block.end());
 
-  // // 3. 编码布隆过滤器
-  // uint32_t bloom_offset = file_content.size();
-  // if (bloom_filter != nullptr) {
-  //   auto bf_data = bloom_filter->encode();
-  //   file_content.insert(file_content.end(), bf_data.begin(), bf_data.end());
-  // }
+  // 3. 编码布隆过滤器
+  uint32_t bloom_offset = file_content.size();
+  if (bloom_filter != nullptr) {
+    auto bf_data = bloom_filter->encode();
+    file_content.insert(file_content.end(), bf_data.begin(), bf_data.end());
+  }
 
-  // auto extra_len = sizeof(uint32_t) * 2 + sizeof(uint64_t) * 2;
-  // file_content.resize(file_content.size() + extra_len);
+  auto extra_len = sizeof(uint32_t) * 2 + sizeof(uint64_t) * 2;
+  file_content.resize(file_content.size() + extra_len);
   // // sizeof(uint32_t) * 2  表示: 元数据块的偏移量, 布隆过滤器偏移量,
   // // sizeof(uint64_t) * 2  表示: 最小事务id,, 最大事务id
 //4. 添加元数据块偏移量
-  memcpy(file_content.data()+file_content.size(), &meta_offset, sizeof(uint32_t));
+  memcpy(file_content.data()+file_content.size()-extra_len, &meta_offset, sizeof(uint32_t));
 
 
-  //   // 5. 添加布隆过滤器偏移量
-  // memcpy(file_content.data() + file_content.size() - extra_len +
-  //            sizeof(uint32_t),
-  //        &bloom_offset, sizeof(uint32_t));
+    // 5. 添加布隆过滤器偏移量
+  memcpy(file_content.data() + file_content.size() - extra_len +
+             sizeof(uint32_t),
+         &bloom_offset, sizeof(uint32_t));
 
   // 6. 添加最大和最小的事务id
   memcpy(file_content.data() + file_content.size() - sizeof(uint64_t) * 2,
