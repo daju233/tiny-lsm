@@ -142,11 +142,14 @@ size_t SST::find_block_idx(const std::string &key) {
   // ? 给定一个 `key`, 返回其所属的 `block` 的索引
   // ? 如果没有找到包含该 `key` 的 Block，返回-1
   int left = 0 , right = meta_entries.size()-1;
-  // std::cout<<key<<std::endl;
+  if(key == "key47"){
+    std::cout<<"我草？";
+  }
   while(left<=right){
-    int mid = left +(right - left) / 2;    
+    int mid = left +(right - left) / 2;
     // std::cout<<mid<<std::endl;
-    auto cur_block = meta_entries[mid];
+    auto& cur_block = meta_entries[mid];
+    std::cout<<left<<right<<"查询"<<mid<<"块中"<<key<<" "<<"offset:"<<cur_block.offset<<" "<<"当前block的first_key"<<cur_block.first_key<<" "<<"当前block的last_key"<<cur_block.last_key<<std::endl;
     if(cur_block.first_key<=key&&cur_block.last_key>=key){
       return mid;
     }

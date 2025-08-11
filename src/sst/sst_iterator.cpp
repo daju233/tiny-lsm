@@ -210,7 +210,7 @@ void SstIterator::update_current() const {
     cached_value = *(*m_block_it);
   }
 }
-
+//合并并去重l0处的sst
 std::pair<HeapIterator, HeapIterator>
 SstIterator::merge_sst_iterator(std::vector<SstIterator> iter_vec,
                                 uint64_t tranc_id) {

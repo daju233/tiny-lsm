@@ -114,6 +114,7 @@ void SkipList::put(const std::string &key, const std::string &value,
     spdlog::trace("SKipList--update({},{},{})", key, value, tranc_id);
     return;
   }
+  
   int node_level = random_level();
   // auto node = std::make_shared<SkipListNode>(SkipListNode(key,value,node_level,tranc_id));
   auto node = std::make_shared<SkipListNode>(key,value,node_level,tranc_id);//就地构造

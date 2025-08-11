@@ -21,13 +21,14 @@ class LSMEngine : public std::enable_shared_from_this<LSMEngine> {
 public:
   std::string data_dir;
   MemTable memtable;
-  std::map<size_t, std::deque<size_t>> level_sst_ids;
+  std::map<size_t, std::deque<size_t>> level_sst_ids; //有在头部添加的需求 头部添加是O(1)
   std::unordered_map<size_t, std::shared_ptr<SST>> ssts;
   std::shared_mutex ssts_mtx;
   std::shared_ptr<BlockCache> block_cache;
   size_t next_sst_id = 0;
   size_t cur_max_level = 0;
-
+  std::thread check_thread;
+  std::atomic<bool> stop_compact_thread_{false}; // 新增
 public:
   LSMEngine(std::string path);
   ~LSMEngine();

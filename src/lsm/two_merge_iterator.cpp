@@ -1,4 +1,6 @@
 #include "../../include/lsm/two_merge_iterator.h"
+#include "iterator/iterator.h"
+#include <memory>
 
 namespace tiny_lsm {
 
@@ -14,10 +16,16 @@ TwoMergeIterator::TwoMergeIterator(std::shared_ptr<BaseIterator> it_a,
   skip_it_b();              // 跳过与 it_a 重复的 key
   choose_a = choose_it_a(); // 决定使用哪个迭代器
 }
-
 bool TwoMergeIterator::choose_it_a() {
   // TODO: Lab 4.4: 实现选择迭代器的逻辑
-  return false;
+  //!写错了
+  if (it_a->is_end()) {
+    return false;
+  }
+  if (it_b->is_end()) {
+    return true;
+  }
+  return (**it_a).first < (**it_b).first; // 比较 key
 }
 
 void TwoMergeIterator::skip_it_b() {
@@ -32,23 +40,54 @@ void TwoMergeIterator::skip_by_tranc_id() {
 
 BaseIterator &TwoMergeIterator::operator++() {
   // TODO: Lab 4.4: 实现 ++ 重载
+  if(choose_a){
+    ++(*it_a);
+  }else{
+    ++(*it_b);
+  }
+  // 先跳过不可见的事务
+  skip_by_tranc_id();
+  skip_it_b();              // 跳过重复的 key
+  choose_a = choose_it_a(); // 重新决定使用哪个迭代器
+  return *this;
 }
 
 bool TwoMergeIterator::operator==(const BaseIterator &other) const {
   // TODO: Lab 4.4: 实现 == 重载
-  return false;
+  if(other.get_type() != IteratorType::TwoMergeIterator){
+    return false;
+  }
+  auto other_it = dynamic_cast<const TwoMergeIterator &>(other);
+  if (other_it.is_end() && this->is_end()){
+    return true;
+  }
+  if(other_it.is_end() || this->is_end()){
+    return false;
+  }
+  return this->it_a==other_it.it_a && other_it.it_b == this->it_b && other_it.choose_a == this->choose_a;
 }
 
 bool TwoMergeIterator::operator!=(const BaseIterator &other) const {
   // TODO: Lab 4.4: 实现 != 重载
-  return false;
+  return !(*this==other);
+}
+
+void TwoMergeIterator::update_current() const {
+  if (choose_a) {
+    current = std::make_shared<value_type>(**it_a);
+  } else {
+    current = std::make_shared<value_type>(**it_b);
+  }
 }
 
 BaseIterator::value_type TwoMergeIterator::operator*() const {
   // TODO: Lab 4.4: 实现 * 重载
-  return {};
+  if (choose_a) {
+    return **it_a;
+  } else {
+    return **it_b;
+  }
 }
-
 IteratorType TwoMergeIterator::get_type() const {
   return IteratorType::TwoMergeIterator;
 }
@@ -83,10 +122,8 @@ bool TwoMergeIterator::is_valid() const {
 
 TwoMergeIterator::pointer TwoMergeIterator::operator->() const {
   // TODO: Lab 4.4: 实现 -> 重载
-  return nullptr;
+  update_current();
+  return current.get();
 }
 
-void TwoMergeIterator::update_current() const {
-  // TODO: Lab 4.4: 实现更新缓存键值对的辅助函数
-}
 } // namespace tiny_lsm

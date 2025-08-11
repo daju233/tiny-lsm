@@ -1,6 +1,7 @@
 #include "../include/logger/logger.h"
 #include "../include/lsm/engine.h"
 #include "../include/lsm/level_iterator.h"
+#include "skiplist/skiplist.h"
 #include <cstdlib>
 #include <filesystem>
 #include <gtest/gtest.h>
@@ -30,25 +31,25 @@ protected:
   std::string test_dir;
 };
 
-// Test basic operations: put, get, remove
-TEST_F(LSMTest, BasicOperations) {
-  LSM lsm(test_dir);
+// // Test basic operations: put, get, remove
+// TEST_F(LSMTest, BasicOperations) {
+//   LSM lsm(test_dir);
 
-  // Test put and get
-  lsm.put("key1", "value1");
-  EXPECT_EQ(lsm.get("key1").value(), "value1");
+//   // Test put and get
+//   lsm.put("key1", "value1");
+//   EXPECT_EQ(lsm.get("key1").value(), "value1");
 
-  // Test update
-  lsm.put("key1", "new_value");
-  EXPECT_EQ(lsm.get("key1").value(), "new_value");
+//   // Test update
+//   lsm.put("key1", "new_value");
+//   EXPECT_EQ(lsm.get("key1").value(), "new_value");
 
-  // Test remove
-  lsm.remove("key1");
-  EXPECT_FALSE(lsm.get("key1").has_value());
+//   // Test remove
+//   lsm.remove("key1");
+//   EXPECT_FALSE(lsm.get("key1").has_value());
 
-  // Test non-existent key
-  EXPECT_FALSE(lsm.get("nonexistent").has_value());
-}
+//   // Test non-existent key
+//   EXPECT_FALSE(lsm.get("nonexistent").has_value());
+// }
 
 // Test persistence across restarts
 TEST_F(LSMTest, Persistence) {

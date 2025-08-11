@@ -29,7 +29,7 @@ bool operator>(const SearchItem &a, const SearchItem &b) {
   if (a.tranc_id_ < b.tranc_id_) {
     return true;
   }
-  if (a.level_ < b.level_) {
+  if (a.level_ > b.level_) {
     return true;
   }
   return a.idx_ > b.idx_;

@@ -14,3 +14,4 @@ sdk/tonilsm/tonilsm.egg-info
 book
 sdk/tinylsm
 .cache
+*.log

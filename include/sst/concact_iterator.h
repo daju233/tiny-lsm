@@ -6,6 +6,7 @@
 #include <vector>
 
 namespace tiny_lsm {
+//用来连接一整个层的SST
 class ConcactIterator : public BaseIterator {
 private:
   SstIterator cur_iter;

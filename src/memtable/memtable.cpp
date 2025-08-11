@@ -29,6 +29,7 @@ void MemTable::put_(const std::string &key, const std::string &value,
                     uint64_t tranc_id) {
   // TODO: Lab2.1 无锁版本的 put
   current_table->put(key, value, tranc_id);
+  // current_table->print_skiplist();
 }
 
 void MemTable::put(const std::string &key, const std::string &value,
@@ -36,10 +37,11 @@ void MemTable::put(const std::string &key, const std::string &value,
   // TODO: Lab2.1 有锁版本的 put
   std::unique_lock lock(cur_mtx);
   put_(key, value,tranc_id);
+  // current_table->print_skiplist();
   if (current_table->get_size() >
   TomlConfig::getInstance().getLsmPerMemSizeLimit()) {
     std::unique_lock frz_lock(frozen_mtx);
-    frozen_cur_table();
+    frozen_cur_table_();
 }
 }
 
@@ -207,7 +209,7 @@ void MemTable::remove_batch(const std::vector<std::string> &keys,
     if (current_table->get_size() >
     TomlConfig::getInstance().getLsmPerMemSizeLimit()) {
       std::unique_lock frz_lock(frozen_mtx);
-      frozen_cur_table();
+      frozen_cur_table_();
   }
   }
 }

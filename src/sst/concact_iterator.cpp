@@ -1,4 +1,6 @@
 #include "../../include/sst/concact_iterator.h"
+#include "sst/sst_iterator.h"
+#include <stdexcept>
 
 namespace tiny_lsm {
 
@@ -13,22 +15,43 @@ ConcactIterator::ConcactIterator(std::vector<std::shared_ptr<SST>> ssts,
 
 BaseIterator &ConcactIterator::operator++() {
   // TODO: Lab 4.3 自增运算符重载
+  ++cur_iter;
+  // if(!cur_iter.is_valid()){
+  //   //!这里有问题！
+  //   throw std::runtime_error("我草");
+  // }
+  // if(cur_iter == ssts[cur_idx]->end()&&ssts.size()>++cur_idx){
+  //   cur_iter = ssts[++cur_idx]->begin(max_tranc_id_);
+  // }
+  if (cur_iter.is_end() || !cur_iter.is_valid()) {
+    cur_idx++;
+    if (cur_idx < ssts.size()) {
+      cur_iter = ssts[cur_idx]->begin(max_tranc_id_);
+    } else {
+      cur_iter = SstIterator(nullptr, max_tranc_id_);
+    }
+  }
   return *this;
 }
 
 bool ConcactIterator::operator==(const BaseIterator &other) const {
   // TODO: Lab 4.3 比较运算符重载
+  auto other_it = dynamic_cast<const ConcactIterator &>(other);
+  if (cur_iter==other_it.cur_iter && cur_idx == other_it.cur_idx ){
+    return true;
+  }
   return false;
 }
 
 bool ConcactIterator::operator!=(const BaseIterator &other) const {
   // TODO: Lab 4.3 比较运算符重载
-  return false;
+  auto other_it = dynamic_cast<const ConcactIterator &>(other);
+  return !(*this == other_it) ;
 }
 
 ConcactIterator::value_type ConcactIterator::operator*() const {
   // TODO: Lab 4.3 解引用运算符重载
-  return value_type();
+  return *cur_iter;
 }
 
 IteratorType ConcactIterator::get_type() const {
@@ -47,7 +70,7 @@ bool ConcactIterator::is_valid() const {
 
 ConcactIterator::pointer ConcactIterator::operator->() const {
   // TODO: Lab 4.3 ->运算符重载
-  return nullptr;
+  return cur_iter.operator->();
 }
 
 std::string ConcactIterator::key() { return cur_iter.key(); }
