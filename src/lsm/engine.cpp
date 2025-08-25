@@ -169,7 +169,7 @@ LSMEngine::get(const std::string &key, uint64_t tranc_id) {
     // sst_id 越大, 表示是越晚刷入的, 优先查询
     // std::cout<<sst_id<<std::endl;
     auto &sst = ssts[sst_id];
-    std::cout<<sst_id<<":"<<"first_key:"<<sst->get_first_key()<<"last_key:"<<sst->get_last_key()<<std::endl;
+    // std::cout<<sst_id<<":"<<"first_key:"<<sst->get_first_key()<<"last_key:"<<sst->get_last_key()<<std::endl;
     auto sst_iterator = sst->get(key, tranc_id);
     if (sst_iterator != sst->end()) {
       if ((sst_iterator)->second.size() > 0) {
@@ -199,13 +199,16 @@ LSMEngine::get(const std::string &key, uint64_t tranc_id) {
     // 二分查询
     size_t left = 0;
     size_t right = l_sst_ids.size();
+    for(auto i : l_sst_ids){
+      std::cout<<"当前level的SST数值"<<i<<std::endl;
+    }
     while (left < right) {
       size_t mid = left + (right - left) / 2;
       auto &sst = ssts[l_sst_ids[mid]];
       if (sst->get_first_key() <= key && key <= sst->get_last_key()) {
         // 如果sst_id在中, 则在sst中查询
         auto sst_iterator = sst->get(key, tranc_id);
-        std::cout<<sst->get_sst_id()<<":"<<"first_key:"<<sst->get_first_key()<<"last_key:"<<sst->get_last_key()<<std::endl;
+        // std::cout<<sst->get_sst_id()<<":"<<"first_key:"<<sst->get_first_key()<<"last_key:"<<sst->get_last_key()<<std::endl;
         if (sst_iterator.is_valid()) {
           if ((sst_iterator)->second.size() > 0) {
             // 值存在且不为空（没有被删除）

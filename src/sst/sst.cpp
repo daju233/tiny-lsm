@@ -136,30 +136,65 @@ std::shared_ptr<Block> SST::read_block(size_t block_idx) {
   return block_res;
 }
 
+// size_t SST::find_block_idx(const std::string &key) {
+//   // 先在布隆过滤器判断key是否存在
+//   // TODO: Lab 3.6 二分查找
+//   // ? 给定一个 `key`, 返回其所属的 `block` 的索引
+//   // ? 如果没有找到包含该 `key` 的 Block，返回-1
+//   int left = 0 , right = meta_entries.size()-1;
+//   if(key == "key47"){
+//     std::cout<<"我草？";
+//   }
+//   while(left<=right){
+//     int mid = left +(right - left) / 2;
+//     // std::cout<<mid<<std::endl;
+//     auto& cur_block = meta_entries[mid];
+//     std::cout<<left<<right<<"查询"<<mid<<"块中"<<key<<" "<<"offset:"<<cur_block.offset<<" "<<"当前block的first_key"<<cur_block.first_key<<" "<<"当前block的last_key"<<cur_block.last_key<<std::endl;
+//     if(cur_block.first_key<=key&&cur_block.last_key>=key){
+//       return mid;
+//     }
+//     if(cur_block.first_key>key){
+//       right = mid - 1;
+//     }
+//     if(cur_block.last_key<key){
+//       left = mid + 1;
+//     }
+//   }
+//   return -1;
+// }
+
 size_t SST::find_block_idx(const std::string &key) {
-  // 先在布隆过滤器判断key是否存在
-  // TODO: Lab 3.6 二分查找
-  // ? 给定一个 `key`, 返回其所属的 `block` 的索引
-  // ? 如果没有找到包含该 `key` 的 Block，返回-1
-  int left = 0 , right = meta_entries.size()-1;
-  if(key == "key47"){
-    std::cout<<"我草？";
-  }
-  while(left<=right){
-    int mid = left +(right - left) / 2;
-    // std::cout<<mid<<std::endl;
+  // --- 开始日志记录 ---
+  std::cout << "\n--- [DEBUG] Searching for key: " << key << " in SST with " 
+            << meta_entries.size() << " blocks. ---\n";
+  // --- 结束日志记录 ---
+
+  int left = 0, right = meta_entries.size() - 1;
+  while (left <= right) {
+    int mid = left + (right - left) / 2;
     auto& cur_block = meta_entries[mid];
-    std::cout<<left<<right<<"查询"<<mid<<"块中"<<key<<" "<<"offset:"<<cur_block.offset<<" "<<"当前block的first_key"<<cur_block.first_key<<" "<<"当前block的last_key"<<cur_block.last_key<<std::endl;
-    if(cur_block.first_key<=key&&cur_block.last_key>=key){
+
+    // --- 开始日志记录 ---
+    std::cout << "  [Loop] left=" << left << ", right=" << right << ", mid=" << mid
+              << " | block_first_key='" << cur_block.first_key << "'"
+              << " | block_last_key='" << cur_block.last_key << "'\n";
+    // --- 结束日志记录 ---
+    
+    if (cur_block.last_key < key) {
+      left = mid + 1;
+    } else if (cur_block.first_key > key) {
+      right = mid - 1;
+    } else {
+      // --- 开始日志记录 ---
+      std::cout << "--- [DEBUG] Found! Key is in range of block " << mid << ". ---\n";
+      // --- 结束日志记录 ---
       return mid;
     }
-    if(cur_block.first_key>key){
-      right = mid - 1;
-    }
-    if(cur_block.last_key<key){
-      left = mid + 1;
-    }
   }
+
+  // --- 开始日志记录 ---
+  std::cout << "--- [DEBUG] Not Found! Binary search finished. Returning -1. ---\n";
+  // --- 结束日志记录 ---
   return -1;
 }
 
@@ -219,26 +254,60 @@ SSTBuilder::SSTBuilder(size_t block_size, bool has_bloom) : block(block_size) {
   last_key.clear();
 }
 
+// void SSTBuilder::add(const std::string &key, const std::string &value,
+//   uint64_t tranc_id) {
+// // TODO: Lab 3.5 添加键值对
+// if(first_key.empty()){
+// first_key = key;
+// }
+// // !连续出现相同的 key 必须位于 同一个 block 中
+// bool force_write = key == last_key;
+// bool add_success = block.add_entry(key, value, tranc_id, force_write);
+// if(add_success){
+// last_key = key;
+// return;
+// }
+// finish_block();//不成功就是满了 就构造块
+// block.add_entry(key, value, tranc_id, force_write);
+// first_key = key;
+// last_key = key;
+
+// }
+
+
 void SSTBuilder::add(const std::string &key, const std::string &value,
                      uint64_t tranc_id) {
-  // TODO: Lab 3.5 添加键值对
-  if(first_key.empty()){
+  // 如果整个 SST 都还没有第一个 key，就设置它
+  if (first_key.empty()) {
     first_key = key;
   }
+
   // !连续出现相同的 key 必须位于 同一个 block 中
   bool force_write = key == last_key;
-  bool add_success = block.add_entry(key, value, tranc_id, force_write);
-  if(add_success){
+
+  // 尝试向当前 block 添加数据
+  if (block.add_entry(key, value, tranc_id, force_write)) {
+    // 添加成功，只需更新 last_key 并返回
     last_key = key;
     return;
   }
-  finish_block();//不成功就是满了 就构造块
-  block.add_entry(key, value, tranc_id, force_write);
+
+  // --- 如果代码运行到这里，说明当前 block 满了 ---
+
+  // 1. 将已满的旧块刷盘，并清空 this->block
+  finish_block();
+
+  // 2. 开始一个新的 block，并将当前键作为新块的第一个键
   first_key = key;
   last_key = key;
 
+  // 3. 【关键修复】再次尝试添加，并检查返回值
+  //    因为 block 刚刚被清空，这次添加不应该失败。
+  //    如果失败了，说明这个键值对本身就大到无法装入一个空块，这是严重错误。
+  if (!block.add_entry(key, value, tranc_id, force_write)) {
+    throw std::runtime_error("SSTBuilder::add FATAL: Entry with key '" + key + "' is too large to fit in a single empty block.");
+  }
 }
-
 size_t SSTBuilder::estimated_size() const { return data.size(); }
 
 void SSTBuilder::finish_block() {

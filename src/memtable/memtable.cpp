@@ -193,9 +193,9 @@ void MemTable::remove(const std::string &key, uint64_t tranc_id) {
   // TODO Lab2.1 有锁版本的remove
   std::unique_lock lock(cur_mtx);
   remove_(key, tranc_id);
+  lock.unlock();
   if (current_table->get_size() >
   TomlConfig::getInstance().getLsmPerMemSizeLimit()) {
-    std::unique_lock frz_lock(frozen_mtx);
     frozen_cur_table();
 }
 }
@@ -406,7 +406,9 @@ MemTable::iters_monotony_predicate(
 
   for (auto ft = frozen_tables.begin(); ft != frozen_tables.end(); ft++) {
     auto table = *ft;
-    auto [begin,end] = table->iters_monotony_predicate(predicate).value();
+    auto cur_result = table->iters_monotony_predicate(predicate);
+    if (cur_result.has_value()) {
+    auto [begin,end] = cur_result.value();
     for (auto iter = begin;iter != end; ++iter) {
       if (tranc_id != 0 && iter.get_tranc_id() > tranc_id) {
         continue;
@@ -420,6 +422,7 @@ MemTable::iters_monotony_predicate(
       spdlog::trace("MemTable--iters_preffix(): get range from frozen table{}",
                     table_idx);
     }
+  }
     table_idx++;
   }
   if(!vec.empty()){

@@ -94,7 +94,7 @@ public:
                                  bool tranc_off = false);
   std::vector<std::pair<std::string, std::optional<std::string>>>
   get_batch(const std::vector<std::string> &keys);
-
+  
   void put(const std::string &key, const std::string &value,
            bool tranc_off = false);
   void put_batch(const std::vector<std::pair<std::string, std::string>> &kvs);
