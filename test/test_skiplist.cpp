@@ -70,6 +70,7 @@ TEST(SkipListTest, LargeScaleRemove) {
 
     // skipList.print_skiplist();
   }
+    // skipList.print_skiplist();
 
   // std::cout << "********************** remove **********************"
   // << std::endl;

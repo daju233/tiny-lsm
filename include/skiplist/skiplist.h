@@ -23,21 +23,28 @@ struct SkipListNode {
   uint64_t tranc_id_; // 事务 id
   std::vector<std::shared_ptr<SkipListNode>>
       forward_; // 指向不同层级的下一个节点的指针数组
+      //2 10 40
+      //1 10 30
+      //0 10 20 30
+      //Node(10).forward[0] = 20 Node(10).forward[1] = 30
   std::vector<std::weak_ptr<SkipListNode>>
       backward_; // 指向不同层级的上一个节点的指针数组
+      //as_ref() clone()
   SkipListNode(const std::string &k, const std::string &v, int level,
                uint64_t tranc_id)
       : key_(k), value_(v), forward_(level, nullptr),
+      //const常量 就地构造 临时对象 {forward_ = forward}
         backward_(level, std::weak_ptr<SkipListNode>()), tranc_id_(tranc_id) {}
   void set_backward(int level, std::shared_ptr<SkipListNode> node) {
     backward_[level] = std::weak_ptr<SkipListNode>(node);
   }
 
-  bool operator==(const SkipListNode &other) const {
+  //? const的作用
+  //表示这个函数不会改变成员变量
+  bool operator==(const SkipListNode &other) const  {
     return key_ == other.key_ && value_ == other.value_ &&
            tranc_id_ == other.tranc_id_;
   }
-
   bool operator!=(const SkipListNode &other) const { return !(*this == other); }
 
   bool operator<(const SkipListNode &other) const {

@@ -69,7 +69,8 @@ HeapIterator::pointer HeapIterator::operator->() const {
 HeapIterator::value_type HeapIterator::operator*() const {
   // TODO: Lab2.2 实现 * 重载
   update_current();
-  return *current;
+  return *current; 
+  // return std::make_pair(items.top().key_, items.top().value_);
 }
 
 BaseIterator &HeapIterator::operator++() {

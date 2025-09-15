@@ -105,7 +105,6 @@ void SkipList::put(const std::string &key, const std::string &value,
     }
     update[i] = current;
   }  
-
   current = current->forward_[0]; //key在0层索引的位置
 
   if(current != nullptr && current->key_==key){

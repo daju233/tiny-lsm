@@ -165,8 +165,8 @@ std::shared_ptr<Block> SST::read_block(size_t block_idx) {
 
 size_t SST::find_block_idx(const std::string &key) {
   // --- 开始日志记录 ---
-  std::cout << "\n--- [DEBUG] Searching for key: " << key << " in SST with " 
-            << meta_entries.size() << " blocks. ---\n";
+  // std::cout << "\n--- [DEBUG] Searching for key: " << key << " in SST " << sst_id <<"with " 
+  //           << meta_entries.size() << " blocks. ---\n";
   // --- 结束日志记录 ---
 
   int left = 0, right = meta_entries.size() - 1;
@@ -175,9 +175,9 @@ size_t SST::find_block_idx(const std::string &key) {
     auto& cur_block = meta_entries[mid];
 
     // --- 开始日志记录 ---
-    std::cout << "  [Loop] left=" << left << ", right=" << right << ", mid=" << mid
-              << " | block_first_key='" << cur_block.first_key << "'"
-              << " | block_last_key='" << cur_block.last_key << "'\n";
+    // std::cout << "  [Debug][Loop] left=" << left << ", right=" << right << ", mid=" << mid
+    //           << " | block_first_key='" << cur_block.first_key << "'"
+    //           << " | block_last_key='" << cur_block.last_key << "'\n";
     // --- 结束日志记录 ---
     
     if (cur_block.last_key < key) {
@@ -186,14 +186,14 @@ size_t SST::find_block_idx(const std::string &key) {
       right = mid - 1;
     } else {
       // --- 开始日志记录 ---
-      std::cout << "--- [DEBUG] Found! Key is in range of block " << mid << ". ---\n";
+      // std::cout << "--- [DEBUG] Found! Key is in range of block " << mid << ". ---\n";
       // --- 结束日志记录 ---
       return mid;
     }
   }
 
   // --- 开始日志记录 ---
-  std::cout << "--- [DEBUG] Not Found! Binary search finished. Returning -1. ---\n";
+  // std::cout << "--- [DEBUG] Not Found! Binary search finished. Returning -1. ---\n";
   // --- 结束日志记录 ---
   return -1;
 }

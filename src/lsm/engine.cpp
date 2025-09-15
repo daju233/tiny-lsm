@@ -97,28 +97,28 @@ LSMEngine::LSMEngine(std::string path) : data_dir(path) {
       }
   }
   // get_sst_size(level)
-  auto check_compact = [this](void){
-    while(!stop_compact_thread_.load()){
-      std::unique_lock<std::shared_mutex> lock(ssts_mtx);
-      std::cout<<"线程！"<<std::this_thread::get_id()<<std::endl;
-      for(int i = 0;i<cur_max_level;++i){
-        if (level_sst_ids[i].size()>=TomlConfig::getInstance().getLsmSstLevelRatio()){
-          LSMEngine::full_compact(i);
-        }
-      }
-      lock.unlock();
-      std::this_thread::sleep_for(std::chrono::milliseconds(1000));
-    }
-    return;
-};
-check_thread = std::thread(check_compact);
+//   auto check_compact = [this](void){
+//     while(!stop_compact_thread_.load()){
+//       std::unique_lock<std::shared_mutex> lock(ssts_mtx);
+//       std::cout<<"线程！"<<std::this_thread::get_id()<<std::endl;
+//       for(int i = 0;i<cur_max_level;++i){
+//         if (level_sst_ids[i].size()>=TomlConfig::getInstance().getLsmSstLevelRatio()){
+//           LSMEngine::full_compact(i);
+//         }
+//       }
+//       lock.unlock();
+//       std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+//     }
+//     return;
+// };
+// check_thread = std::thread(check_compact);
 }
 
 LSMEngine::~LSMEngine() {
   stop_compact_thread_.store(true);
-  if(check_thread.joinable()){
-    check_thread.join();
-}
+//   if(check_thread.joinable()){
+//     check_thread.join();
+// }
 
 };
 
@@ -199,13 +199,13 @@ LSMEngine::get(const std::string &key, uint64_t tranc_id) {
     // 二分查询
     size_t left = 0;
     size_t right = l_sst_ids.size();
-    for(auto i : l_sst_ids){
-      std::cout<<"当前level的SST数值"<<i<<std::endl;
-    }
+    // for(auto i : l_sst_ids){
+    //   std::cout<<"当前level的SST数值"<<i<<std::endl;
+    // }
     while (left < right) {
       size_t mid = left + (right - left) / 2;
       auto &sst = ssts[l_sst_ids[mid]];
-      if (sst->get_first_key() <= key && key <= sst->get_last_key()) {
+      if (key >= sst->get_first_key()  && key <= sst->get_last_key()) {
         // 如果sst_id在中, 则在sst中查询
         auto sst_iterator = sst->get(key, tranc_id);
         // std::cout<<sst->get_sst_id()<<":"<<"first_key:"<<sst->get_first_key()<<"last_key:"<<sst->get_last_key()<<std::endl;
@@ -368,6 +368,12 @@ uint64_t LSMEngine::flush() {
   if (memtable.get_total_size() == 0) {
     return 0;
   }
+  // 1. 先判断 l0 sst 是否数量超限需要concat到 l1
+    if (level_sst_ids.find(0) != level_sst_ids.end() &&
+    level_sst_ids[0].size() >=
+        TomlConfig::getInstance().getLsmSstLevelRatio()) {
+  full_compact(0);
+  }
   std::unique_lock<std::shared_mutex> lock(ssts_mtx);
   size_t new_sst_id = next_sst_id++;
   auto sst_path = get_sst_path(new_sst_id, 0);
@@ -390,25 +396,67 @@ std::optional<std::pair<TwoMergeIterator, TwoMergeIterator>>
 LSMEngine::lsm_iters_monotony_predicate(
     uint64_t tranc_id, std::function<int(const std::string &)> predicate) {
   // TODO: Lab 4.7 谓词查询
-  return std::nullopt;
-}
+  auto mem_result = memtable.iters_monotony_predicate(tranc_id, predicate);
 
+  //查询sst
+  std::vector<SearchItem> item_vec;
+  for(auto &[level,level_sst_ids]:level_sst_ids){
+    for(auto sst_id:level_sst_ids){
+      auto sst = ssts[sst_id];
+      auto sst_res = sst_iters_monotony_predicate(sst, tranc_id, predicate);
+
+      auto [it_begin, it_end] = sst_res.value();
+      // l0中, 这里越古老的sst的idx越小, 我们需要让新的sst优先在堆顶
+      // 让新的sst(拥有更大的idx)排序在前面, 反转符号就行了
+      if (tranc_id != 0 && it_begin.get_tranc_id() > tranc_id) {
+        // 如果开启了事务, 比当前事务 id 更大的记录是不可见的
+        continue;
+      }
+      if (!item_vec.empty() && item_vec.back().key_ == it_begin.key()) {
+        // 如果key相同，则只保留最新的事务修改的记录即可
+        // 且这个记录既然已经存在于item_vec中，则其肯定满足了事务的可见性判断
+        continue;
+      }
+      item_vec.emplace_back(it_begin.key(), it_begin.value(),
+                            it_begin.get_tranc_id(), -sst_id, level);
+                            if (!mem_result.has_value() && item_vec.empty()) {
+                              return std::nullopt;
+                            }
+    }
+  }
+  std::shared_ptr<HeapIterator> sst_iter =
+      std::make_shared<HeapIterator>(item_vec, tranc_id);
+
+  if(!mem_result.has_value() && item_vec.empty()){
+  return std::nullopt;
+  }
+
+  if(mem_result.has_value()){
+    //start由mem_result的begin和sst的begin构造
+    TwoMergeIterator start = TwoMergeIterator(
+      std::make_shared<HeapIterator>(mem_result->first), sst_iter, tranc_id);
+    TwoMergeIterator end = TwoMergeIterator{};
+    return std::make_pair(start, end);
+  }else{
+    TwoMergeIterator start = TwoMergeIterator(
+      sst_iter, std::make_shared<HeapIterator>(), tranc_id);
+    TwoMergeIterator end = TwoMergeIterator{};
+    return std::make_pair(start, end);
+  }
+}
 Level_Iterator LSMEngine::begin(uint64_t tranc_id) {
   // TODO: Lab 4.7
-  throw std::runtime_error("Not implemented");
+  return Level_Iterator(shared_from_this(),tranc_id);
 }
 
 Level_Iterator LSMEngine::end() {
   // TODO: Lab 4.7
-  throw std::runtime_error("Not implemented");
+  return Level_Iterator();
 }
 
 void LSMEngine::full_compact(size_t src_level) {
   // TODO: Lab 4.5 负责完成整个 full compact
   // ? 你可能需要控制`Compact`流程需要递归地进行
-  if(level_sst_ids[src_level].size()<TomlConfig::getInstance().getLsmSstLevelRatio()){
-    return;
-  }
   if(level_sst_ids[src_level+1].size()>=TomlConfig::getInstance().getLsmSstLevelRatio()){
     full_compact(src_level+1);
   }
@@ -429,6 +477,7 @@ void LSMEngine::full_compact(size_t src_level) {
     new_table = full_common_compact(lx_ids, ly_ids,src_level+1);
   }
 
+  // 完成 compact 后移除旧的sst记录
   for(size_t id :level_sst_ids[src_level]){
     ssts[id]->del_sst();
     ssts.erase(id);
@@ -440,16 +489,17 @@ void LSMEngine::full_compact(size_t src_level) {
 
   level_sst_ids[src_level] = std::deque<size_t>();
   level_sst_ids[src_level+1] = std::deque<size_t>();
+  cur_max_level = std::max(cur_max_level, src_level + 1);
 
-  if(cur_max_level<src_level+1){
-    cur_max_level= src_level+1;
-  }
+  // if(cur_max_level<src_level+1){
+  //   cur_max_level= src_level+1;
+  // }
   for(auto sst : new_table){
     size_t id = sst->get_sst_id();
     level_sst_ids[src_level+1].push_back(id);
     ssts[id] = sst;
-    std::sort(level_sst_ids[src_level+1].begin(),level_sst_ids[src_level+1].end());
   }
+  std::sort(level_sst_ids[src_level+1].begin(),level_sst_ids[src_level+1].end());//??
   return;
 }
 
@@ -467,9 +517,10 @@ LSMEngine::full_l0_l1_compact(std::vector<size_t> &l0_ids,
   for(auto id : l1_ids){
     l1_ssts.push_back(ssts[id]);
   }
+  // l0 的sst之间的key有重叠, 需要合并
   auto [l0_begin,l0_end] = SstIterator::merge_sst_iterator(l0_iters, 0);
-  std::shared_ptr<HeapIterator> l0_begin_ptr = std::make_shared<HeapIterator>();
-  *l0_begin_ptr = l0_begin;
+  std::shared_ptr<HeapIterator> l0_begin_ptr = std::make_shared<HeapIterator>(l0_begin);
+  // *l0_begin_ptr = l0_begin;
 
   std::shared_ptr<ConcactIterator> old_l1_begin_ptr = std::make_shared<ConcactIterator>(l1_ssts,0);
   TwoMergeIterator merge_it = TwoMergeIterator(l0_begin_ptr,old_l1_begin_ptr,0);
@@ -483,18 +534,17 @@ LSMEngine::full_common_compact(std::vector<size_t> &lx_ids,
   std::vector<std::shared_ptr<SST>> lx_ssts;
   std::vector<std::shared_ptr<SST>> ly_ssts;
   for (auto id:lx_ids){
-    auto sst_it = ssts[id]->begin(0);
     lx_ssts.push_back(ssts[id]);
   }
   for(auto id : ly_ids){
     ly_ssts.push_back(ssts[id]);
   }
 
-  std::shared_ptr<ConcactIterator> old_lx_begin_ptr = std::make_shared<ConcactIterator>(lx_ssts,level_y-1);
-  std::shared_ptr<ConcactIterator> old_ly_begin_ptr = std::make_shared<ConcactIterator>(ly_ssts,level_y);
+  std::shared_ptr<ConcactIterator> old_lx_begin_ptr = std::make_shared<ConcactIterator>(lx_ssts,0);
+  std::shared_ptr<ConcactIterator> old_ly_begin_ptr = std::make_shared<ConcactIterator>(ly_ssts,0);
 
   TwoMergeIterator merge_it = TwoMergeIterator(old_lx_begin_ptr,old_ly_begin_ptr,0);
-  return gen_sst_from_iter(merge_it, get_sst_size(level_y)*TomlConfig::getInstance().getLsmSstLevelRatio(), level_y);
+  return gen_sst_from_iter(merge_it, get_sst_size(level_y), level_y);
 }
 
 std::vector<std::shared_ptr<SST>>
