@@ -267,7 +267,7 @@ SkipListIterator SkipList::end_preffix(const std::string &prefix) {
   }//搜索到curr的后一个>=这个更大的前缀，也就是这个前缀的前一个
   return SkipListIterator{curr->forward_[0]};
 }
-
+//!为什么美人是对的？
 // ? 这里单调谓词的含义是, 整个数据库只会有一段连续区间满足此谓词
 // ? 例如之前特化的前缀查询，以及后续可能的范围查询，都可以转化为谓词查询
 // ? 返回第一个满足谓词的位置和最后一个满足谓词的迭代器

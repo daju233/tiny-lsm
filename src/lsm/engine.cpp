@@ -32,10 +32,10 @@ namespace tiny_lsm {
 LSMEngine::LSMEngine(std::string path) : data_dir(path) {
   // 初始化日志
   init_spdlog_file();
-  block_cache = nullptr;
-  // block_cache = std::make_shared<BlockCache>(
-  //   TomlConfig::getInstance().getLsmBlockCacheCapacity(),
-  //   TomlConfig::getInstance().getLsmBlockCacheK());
+  // block_cache = nullptr;
+  block_cache = std::make_shared<BlockCache>(
+    TomlConfig::getInstance().getLsmBlockCacheCapacity(),
+    TomlConfig::getInstance().getLsmBlockCacheK());
   // TODO: Lab 4.2 引擎初始化
   if (!std::filesystem::exists(path)){
     spdlog::info("LSMEngine--"
@@ -378,7 +378,7 @@ uint64_t LSMEngine::flush() {
   size_t new_sst_id = next_sst_id++;
   auto sst_path = get_sst_path(new_sst_id, 0);
   SSTBuilder builder = SSTBuilder(TomlConfig::getInstance().getLsmBlockSize(),true);
-  auto new_sst = memtable.flush_last(builder, sst_path, new_sst_id, nullptr);
+  auto new_sst = memtable.flush_last(builder, sst_path, new_sst_id, block_cache);
   ssts[new_sst_id] = new_sst;
   level_sst_ids[0].push_front(new_sst_id);
   return new_sst->get_tranc_id_range().second;

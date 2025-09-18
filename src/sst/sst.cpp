@@ -103,15 +103,15 @@ std::shared_ptr<Block> SST::read_block(size_t block_idx) {
     throw std::out_of_range("Block index out of range");
   }
 
-  // 先从缓存中查找
-  // if (block_cache != nullptr) {
-  //   auto cache_ptr = block_cache->get(this->sst_id, block_idx);
-  //   if (cache_ptr != nullptr) {
-  //     return cache_ptr;
-  //   }
-  // } else {
-  //   throw std::runtime_error("Block cache not set");
-  // }
+  //先从缓存中查找
+  if (block_cache != nullptr) {
+    auto cache_ptr = block_cache->get(this->sst_id, block_idx);
+    if (cache_ptr != nullptr) {
+      return cache_ptr;
+    }
+  } else {
+    throw std::runtime_error("Block cache not set");
+  }
 
   const auto &meta = meta_entries[block_idx];
   size_t block_size;
@@ -127,12 +127,12 @@ std::shared_ptr<Block> SST::read_block(size_t block_idx) {
   auto block_data = file.read_to_slice(meta.offset, block_size);
   auto block_res = Block::decode(block_data, true);
 
-  // 更新缓存
-  // if (block_cache != nullptr) {
-  //   block_cache->put(this->sst_id, block_idx, block_res);
-  // } else {
-  //   throw std::runtime_error("Block cache not set");
-  // }
+  //更新缓存
+  if (block_cache != nullptr) {
+    block_cache->put(this->sst_id, block_idx, block_res);
+  } else {
+    throw std::runtime_error("Block cache not set");
+  }
   return block_res;
 }
 
@@ -400,7 +400,7 @@ SSTBuilder::build(size_t sst_id, const std::string &path,
   // res->bloom_filter = this->bloom_filter;
   // res->bloom_offset = bloom_offset;
   res->meta_entries = std::move(meta_entries);
-  // res->block_cache = block_cache;
+  res->block_cache = block_cache;
   res->max_tranc_id_ = max_tranc_id_;
   res->min_tranc_id_ = min_tranc_id_;
   return res;

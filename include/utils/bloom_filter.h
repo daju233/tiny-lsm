@@ -33,10 +33,10 @@ public:
   static BloomFilter decode(const std::vector<uint8_t> &data);
 
 private:
-  // 布隆过滤器的位数组大小
   size_t expected_elements_;
   // 允许的假阳性率
   double false_positive_rate_;
+  // 布隆过滤器的位数组大小
   size_t num_bits_;
   // 哈希函数的数量
   size_t num_hashes_;
